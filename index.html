@@ -239,8 +239,8 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 30px; color: var(--m
   var SAMPLE = {
     kpis: 'id,domain,kpi,value,previous,target,unit,better,definition\n' +
       'register_coverage,Register,Systems with a named owner and risk tier,92,75,90,%,higher,"Share of known AI systems in the register with an accountable owner and a risk tier assigned."\n' +
-      'reviews_on_time,Register,Annual reviews not overdue,75,83,100,%,higher,"Share of registered systems whose annual review has not passed its due date."\n' +
-      'dpia_complete,Control,High-risk systems with a signed-off DPIA,83,67,100,%,higher,"Share of high-risk systems with a DPIA signed off by the DPO before go-live."\n' +
+      'reviews_on_time,Register,Reviews not overdue,75,83,100,%,higher,"Share of registered systems whose next review (cadence set by risk tier) has not passed its due date."\n' +
+      'dpia_complete,Control,High-risk systems with a signed-off DPIA,83,67,100,%,higher,"Share of High and Critical systems with a DPIA signed off by the Controller/SRO, with the DPO\u2019s advice recorded, before go-live."\n' +
       'approval_days,Control,Median days from request to approval,18,26,20,days,lower,"Working days from a service submitting an AI use request to a governance decision. Speed shows governance is not a blocker."\n' +
       'edit_rate,Performance,Staff edit rate on AI call summaries,7.1,5.4,5,%,lower,"Share of AI-drafted call summaries that staff materially edit before saving. A proxy for accuracy."\n' +
       'incident_sla,Incident,AI incidents closed within 20 working days,92,80,90,%,higher,"Share of AI complaints, near misses and breaches investigated and closed within the service standard."\n' +
@@ -285,7 +285,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 30px; color: var(--m
       'A1,Make human review mandatory for all Housing call summaries,Housing edit rate 18% against a 5% tolerance; accuracy complaints doubled,Head of Customer Services,2026-10-31,In progress,Edit rate above 5% tolerance\n' +
       'A2,Add staff edit rate as a standing KPI for every generative AI tool,Edit rate is the earliest warning of accuracy drift,AI Governance Lead,2026-11-30,Not started,Any tool without edit rate tracking\n' +
       'A3,Require supplier accuracy testing on distressed-caller samples before the model update goes live,Supplier has announced a model update; other councils report similar errors,Procurement and Contracts Lead,2026-11-15,Not started,Model update released without accuracy test\n' +
-      'A4,Send automatic reminders to owners 60 days before reviews fall due,3 of 12 systems overdue annual review,AI Governance Lead,2026-10-24,Done,More than 3 reviews overdue\n' +
+      'A4,Send automatic reminders to owners 60 days before reviews fall due,3 of 12 systems overdue review,AI Governance Lead,2026-10-24,Done,More than 3 reviews overdue\n' +
       'A5,Report findings to the AI Assurance Board with a risk rating,Quarterly assurance review cycle,AI Governance Lead,2026-11-05,In progress,Quarterly review not reported to Board\n'
   };
 
@@ -375,7 +375,11 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 30px; color: var(--m
     var d = new Date(s); return isNaN(d) ? null : d;
   }
   function fmtDate(d) { return d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '–'; }
-  function today() { var n = new Date(); return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())); }
+  var SAMPLE_AS_AT = new Date(Date.UTC(2026, 10, 15)); /* sample dates are judged as at 15 Nov 2026, so the sample stays consistent */
+  function today(id) {
+    if (id && state.source[id] && state.source[id].kind === 'sample') return SAMPLE_AS_AT;
+    var n = new Date(); return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
+  }
   function daysBetween(a, b) { return Math.round((b - a) / 86400000); }
   function store(get, val) {
     try {
@@ -411,7 +415,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 30px; color: var(--m
 
   /* ---------- Derived ---------- */
   function registerRows() {
-    var t = today();
+    var t = today('register');
     return state.data.register.rows.map(function (r) {
       var d = parseDate(r.next_review), status = 'No date', days = null;
       if (d) { days = daysBetween(t, d); status = days < 0 ? 'Overdue' : days <= DUE_SOON_DAYS ? 'Due soon' : 'On track'; }
@@ -442,7 +446,8 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 30px; color: var(--m
       t.appendChild(document.createTextNode(' edit rate is ' + fmt(er.worst.v) + '% against a ' + fmt(er.tol) + '% tolerance.'));
     }
     var per = er && er.periods.length ? er.periods[er.periods.length - 1] : (state.data.incidents.rows.length ? state.data.incidents.rows[state.data.incidents.rows.length - 1].period : '');
-    document.getElementById('periodLabel').textContent = 'Quarterly AI assurance review' + (per ? ' · ' + per : '');
+    var asAt = (state.source.register.kind === 'sample' || state.source.actions.kind === 'sample') ? ' · Sample as at ' + fmtDate(SAMPLE_AS_AT) : '';
+    document.getElementById('periodLabel').textContent = 'Quarterly AI assurance review' + (per ? ' · ' + per : '') + asAt;
 
     // data source banner
     var mine = DATASETS.filter(function (d) { return state.source[d.id].kind === 'yours'; });
@@ -479,7 +484,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 30px; color: var(--m
       var hr = reg.filter(function (r) { return /high|critical/i.test(r.risk_tier); });
       var dp = hr.length ? Math.round(hr.filter(function (r) { return /signed/i.test(r.dpia); }).length / hr.length * 100) : null;
       var sup = Math.round(reg.filter(function (r) { return /current/i.test(r.supplier_evidence); }).length / reg.length * 100);
-      [['reviews_on_time', 'Annual reviews not overdue', onTime], ['dpia_complete', 'High-risk systems with a signed-off DPIA', dp], ['supplier_current', 'Suppliers with current assurance evidence', sup]].forEach(function (c) {
+      [['reviews_on_time', 'Reviews not overdue', onTime], ['dpia_complete', 'High-risk systems with a signed-off DPIA', dp], ['supplier_current', 'Suppliers with current assurance evidence', sup]].forEach(function (c) {
         var reported = kv(c[0]);
         if (reported != null && c[2] != null && Math.abs(reported - c[2]) > 1) checks.push(c[1] + ': scorecard says ' + fmt(reported) + '%, the register today gives ' + c[2] + '%.');
       });
@@ -682,7 +687,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 30px; color: var(--m
     var thead = el('thead'), tr = el('tr');
     cols.forEach(function (c) { tr.appendChild(el('th', { scope: 'col', class: c.narrow ? 'hide-narrow' : '' }, c.h)); });
     thead.appendChild(tr); tbl.appendChild(thead);
-    var tb = el('tbody'), t = today();
+    var tb = el('tbody'), t = today('actions');
     state.data.actions.rows.forEach(function (r) {
       var row = el('tr'), due = parseDate(r.due), done = /done|complete|closed/i.test(r.status);
       var late = !done && due && due < t;
